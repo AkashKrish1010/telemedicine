@@ -24,24 +24,50 @@ export default function PatientPrescriptions() {
     queryFn: () => api.get<{ prescriptions: Prescription[] }>('/prescriptions'),
   });
 
-  const downloadPdf = async (id: string) => {
+  const downloadPdf = async (rx: Prescription) => {
+    const id = rx.id;
     setDownloadingId(id);
     try {
-      const res = await fetch(`/api/prescriptions/${id}/pdf`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) {
-        toast.error('PDF download failed', 'Could not generate the prescription PDF.');
-        return;
+      if (!token?.startsWith('mock_')) {
+        const res = await fetch(`/api/prescriptions/${id}/pdf`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok && res.headers.get('content-type')?.includes('application/pdf')) {
+          const blob = await res.blob();
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `prescription-${id.slice(0, 8)}.pdf`;
+          a.click();
+          URL.revokeObjectURL(url);
+          toast.success('Prescription downloaded', `Ref ${id.slice(0, 8).toUpperCase()}`);
+          return;
+        }
       }
-      const blob = await res.blob();
+
+      // Client-side fallback when backend PDF endpoint is disconnected
+      const summary = [
+        'MEDICONNECT — ELECTRONIC PRESCRIPTION',
+        `Reference: ${id.slice(0, 8).toUpperCase()}`,
+        `Doctor: ${formatDoctorName(rx.doctor?.display_name)}`,
+        `Issued: ${formatDateTime(rx.issued_at)}`,
+        `Diagnosis: ${rx.diagnosis}`,
+        '',
+        'Medications:',
+        ...rx.drugs.map(
+          (d, i) =>
+            `  ${i + 1}. ${d.drugName} — ${d.dosage}, ${d.frequency} for ${d.durationDays} days${d.instructions ? ` (${d.instructions})` : ''}`,
+        ),
+        rx.notes ? `\nNotes: ${rx.notes}` : '',
+      ].join('\n');
+      const blob = new Blob([summary], { type: 'text/plain;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `prescription-${id.slice(0, 8)}.pdf`;
+      a.download = `prescription-${id.slice(0, 8)}.txt`;
       a.click();
       URL.revokeObjectURL(url);
-      toast.success('Prescription downloaded', `Ref ${id.slice(0, 8).toUpperCase()}`);
+      toast.success('Prescription summary downloaded', `Ref ${id.slice(0, 8).toUpperCase()}`);
     } finally {
       setDownloadingId(null);
     }
@@ -89,7 +115,7 @@ export default function PatientPrescriptions() {
                     type="button"
                     className="btn-primary text-xs py-2 px-3.5"
                     disabled={downloadingId === rx.id}
-                    onClick={() => downloadPdf(rx.id)}
+                    onClick={() => downloadPdf(rx)}
                   >
                     <Download className="w-3.5 h-3.5" />
                     {downloadingId === rx.id ? 'Generating…' : 'Download PDF'}

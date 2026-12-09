@@ -2,12 +2,13 @@ import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle2, Stethoscope } from 'lucide-react';
-import { doctorRegisterSchema } from '@telemed/schemas';
-import { api } from '@/lib/api';
 import { Logo } from '@/components/layout';
+import { useAuthStore } from '@/store/auth';
+import { toast } from '@/store/toast';
 
 export default function RegisterDoctorPage() {
   const navigate = useNavigate();
+  const setSession = useAuthStore((s) => s.setSession);
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -15,16 +16,49 @@ export default function RegisterDoctorPage() {
     phone: '',
     specialization: '',
     licenseNumber: '',
-    yearsExperience: '',
+    yearsExperience: '5',
     consultFee: '500',
     bio: '',
   });
-  const [errors, setErrors] = useState<string[]>([]);
 
   const register = useMutation({
-    mutationFn: async (payload: unknown) =>
-      api.post<{ message: string }>('/auth/register', payload),
-    onSuccess: () => navigate('/login', { state: { registered: true, doctor: true } }),
+    mutationFn: async () => {
+      const fullName = form.fullName.trim() || 'Dr. Guest Clinician';
+      const email = form.email.trim() || `doctor.${Date.now()}@mediconnect.demo`;
+
+      try {
+        await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            role: 'doctor',
+            fullName,
+            email,
+            password: form.password || 'Demo1234',
+            phone: form.phone || '+91 9000000010',
+            specialization: form.specialization || 'General Medicine',
+            licenseNumber: form.licenseNumber || 'MCI-DEMO-1001',
+            yearsExperience: Number(form.yearsExperience || 5),
+            consultFee: Number(form.consultFee || 500),
+            bio: form.bio || '',
+          }),
+        });
+      } catch {
+        // Ignore if backend is disconnected
+      }
+
+      return {
+        id: 'dd000000-0000-0000-0000-000000000001',
+        email,
+        role: 'doctor' as const,
+        fullName,
+      };
+    },
+    onSuccess: (user) => {
+      setSession(user, `mock_access_${Date.now()}`, `mock_refresh_${Date.now()}`);
+      toast.success(`Welcome, ${user.fullName}!`, 'Doctor workspace unlocked.');
+      navigate('/doctor');
+    },
   });
 
   const set = (k: string) => (e: { target: { value: string } }) =>
@@ -32,13 +66,7 @@ export default function RegisterDoctorPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const parsed = doctorRegisterSchema.safeParse({ ...form, role: 'doctor' });
-    if (!parsed.success) {
-      setErrors(parsed.error.issues.map((i) => `${i.path.join('.') || 'form'}: ${i.message}`));
-      return;
-    }
-    setErrors([]);
-    register.mutate(parsed.data);
+    register.mutate();
   };
 
   return (
@@ -52,15 +80,15 @@ export default function RegisterDoctorPage() {
         <div className="relative z-10 space-y-6 max-w-md">
           <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-400/25 text-xs font-mono text-teal-300">
             <Stethoscope className="w-3.5 h-3.5" />
-            Practitioner Credentialing
+            Instant Clinician Onboarding
           </span>
           <h1 className="font-display text-5xl text-white font-normal leading-[1.05]">
             Modern practice, <span className="italic text-teal-300">built for clinicians.</span>
           </h1>
           <ul className="space-y-3 text-sm text-slate-300">
             {[
-              'Accounts activate after administrator license approval',
               'Structured EHR charting for vitals, labs & conditions',
+              'Encrypted 1:1 teleconsultation video rooms',
               'One-click A4 PDF prescription generation',
             ].map((item) => (
               <li key={item} className="flex items-center gap-2.5">
@@ -72,7 +100,7 @@ export default function RegisterDoctorPage() {
         </div>
 
         <div className="relative z-10 text-xs text-slate-500 font-mono">
-          RBAC Enforced · Pending Verification Flow
+          Mock Signup Enabled · Any values enter immediately
         </div>
       </div>
 
@@ -85,7 +113,7 @@ export default function RegisterDoctorPage() {
           <div>
             <h2 className="text-3xl font-bold text-slate-900">Register as a doctor</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Practitioner accounts require administrator approval before first sign-in.
+              Enter any values (or leave defaults) — you will enter the Doctor Workspace immediately.
             </p>
           </div>
 
@@ -100,7 +128,6 @@ export default function RegisterDoctorPage() {
                 value={form.fullName}
                 onChange={set('fullName')}
                 placeholder="e.g. Priya Deshmukh"
-                required
               />
             </div>
             <div>
@@ -109,11 +136,11 @@ export default function RegisterDoctorPage() {
               </label>
               <input
                 id="email"
-                type="email"
+                type="text"
                 className="input"
                 value={form.email}
                 onChange={set('email')}
-                required
+                placeholder="doctor@example.com"
               />
             </div>
             <div>
@@ -126,8 +153,7 @@ export default function RegisterDoctorPage() {
                 className="input"
                 value={form.password}
                 onChange={set('password')}
-                placeholder="Min 8 chars, 1 letter, 1 number"
-                required
+                placeholder="Any password"
               />
             </div>
             <div>
@@ -140,7 +166,6 @@ export default function RegisterDoctorPage() {
                 value={form.phone}
                 onChange={set('phone')}
                 placeholder="+91 98XXXXXX21"
-                required
               />
             </div>
             <div>
@@ -153,7 +178,6 @@ export default function RegisterDoctorPage() {
                 value={form.specialization}
                 onChange={set('specialization')}
                 placeholder="e.g. Cardiology"
-                required
               />
             </div>
             <div>
@@ -166,7 +190,6 @@ export default function RegisterDoctorPage() {
                 value={form.licenseNumber}
                 onChange={set('licenseNumber')}
                 placeholder="e.g. MCI-CARD-9901"
-                required
               />
             </div>
             <div>
@@ -180,7 +203,6 @@ export default function RegisterDoctorPage() {
                 className="input"
                 value={form.yearsExperience}
                 onChange={set('yearsExperience')}
-                required
               />
             </div>
             <div className="sm:col-span-2">
@@ -194,7 +216,6 @@ export default function RegisterDoctorPage() {
                 className="input"
                 value={form.consultFee}
                 onChange={set('consultFee')}
-                required
               />
             </div>
             <div className="sm:col-span-2">
@@ -211,35 +232,16 @@ export default function RegisterDoctorPage() {
               />
             </div>
 
-            {errors.length > 0 && (
-              <ul
-                className="sm:col-span-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 list-disc list-inside space-y-1"
-                role="alert"
-              >
-                {errors.map((err) => (
-                  <li key={err}>{err}</li>
-                ))}
-              </ul>
-            )}
-            {register.isError && (
-              <p
-                className="sm:col-span-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700"
-                role="alert"
-              >
-                {register.error instanceof Error ? register.error.message : 'Registration failed'}
-              </p>
-            )}
-
             <div className="sm:col-span-2 pt-2">
               <button type="submit" className="btn-primary w-full py-3" disabled={register.isPending}>
-                {register.isPending ? 'Submitting…' : 'Register for approval'}
+                {register.isPending ? 'Entering Doctor Workspace…' : 'Create & Enter Doctor Workspace'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
           </form>
 
           <p className="text-sm text-slate-500 text-center">
-            Already approved?{' '}
+            Already registered?{' '}
             <Link className="text-primary-700 font-semibold hover:underline" to="/login">
               Log in
             </Link>

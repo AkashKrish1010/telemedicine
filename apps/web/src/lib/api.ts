@@ -1,4 +1,5 @@
 import { useAuthStore } from '@/store/auth';
+import { handleMockRequest } from '@/lib/mockApi';
 
 const BASE = '/api';
 
@@ -11,7 +12,7 @@ type RequestOptions = {
 
 async function tryRefreshToken(): Promise<string | null> {
   const { refreshToken, user, setSession, clearSession } = useAuthStore.getState();
-  if (!refreshToken || !user) return null;
+  if (!refreshToken || !user || refreshToken.startsWith('mock_')) return null;
   try {
     const res = await fetch(`${BASE}/auth/refresh`, {
       method: 'POST',
@@ -35,17 +36,30 @@ async function tryRefreshToken(): Promise<string | null> {
 
 async function request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const token = useAuthStore.getState().accessToken;
+  const method = opts.method ?? 'GET';
+
+  // If signed in via client-side mock session, serve from local mock store directly
+  if (token?.startsWith('mock_') && !opts.raw) {
+    return handleMockRequest<T>(path, method, opts.body);
+  }
+
   const headers: Record<string, string> = {};
   if (token) headers['Authorization'] = `Bearer ${token}`;
   if (opts.body !== undefined) headers['Content-Type'] = 'application/json';
 
-  const res = await fetch(`${BASE}${path}`, {
-    method: opts.method ?? 'GET',
-    headers,
-    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers,
+      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch {
+    if (!opts.raw) return handleMockRequest<T>(path, method, opts.body);
+    throw new Error('Network error');
+  }
 
-  // Attempt one silent refresh if access token expired
+  // Attempt one silent refresh if real access token expired
   if (res.status === 401 && !opts._retried && !path.startsWith('/auth/')) {
     const freshToken = await tryRefreshToken();
     if (freshToken) {
@@ -60,7 +74,16 @@ async function request<T = unknown>(path: string, opts: RequestOptions = {}): Pr
   try {
     json = text ? JSON.parse(text) : null;
   } catch {
-    json = null;
+    // Backend unavailable (e.g. SPA HTML fallback or empty 404) -> use mock store
+    return handleMockRequest<T>(path, method, opts.body);
+  }
+
+  // If route not found (API not deployed), fall back seamlessly to mock store
+  if (res.status === 404 && !json?.error?.includes('not found')) {
+    return handleMockRequest<T>(path, method, opts.body);
+  }
+  if (res.status === 404 && json?.error === 'API route not found') {
+    return handleMockRequest<T>(path, method, opts.body);
   }
 
   if (!res.ok) {

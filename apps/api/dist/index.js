@@ -1,15 +1,15 @@
-// apps/api/src/index.ts
+// ../api/src/index.ts
 import express from "express";
 import cors from "cors";
 import "dotenv/config";
 
-// apps/api/src/routes/health.ts
+// ../api/src/routes/health.ts
 import { Router } from "express";
 
-// apps/api/src/lib/supabase.ts
+// ../api/src/lib/supabase.ts
 import { createClient } from "@supabase/supabase-js";
 
-// apps/api/src/lib/localdb.ts
+// ../api/src/lib/localdb.ts
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
@@ -475,7 +475,7 @@ async function _seedAll() {
   insertRow("audit_logs", { user_id: d1, role: "doctor", action: "PRESCRIPTION_ISSUED", resource_type: "prescription", resource_id: rxId, metadata: {}, occurred_at: (/* @__PURE__ */ new Date()).toISOString() });
 }
 
-// apps/api/src/lib/supabase.ts
+// ../api/src/lib/supabase.ts
 function isLocalMode() {
   const url = process.env.SUPABASE_URL ?? "";
   return !url.startsWith("https://") || url.includes("placeholder") || !url.includes("supabase.co");
@@ -497,7 +497,7 @@ function getSupabaseAdmin() {
 var supabaseUrl = () => process.env.SUPABASE_URL ?? "http://localhost:5434";
 var supabaseAnonKey = () => process.env.SUPABASE_ANON_KEY ?? "local-anon-key";
 
-// apps/api/src/routes/health.ts
+// ../api/src/routes/health.ts
 var healthRouter = Router();
 healthRouter.get("/health", async (_req, res) => {
   const result = { status: "ok", service: "telemed-api" };
@@ -511,10 +511,10 @@ healthRouter.get("/health", async (_req, res) => {
   res.json(result);
 });
 
-// apps/api/src/routes/auth.ts
+// ../api/src/routes/auth.ts
 import { Router as Router2 } from "express";
 
-// packages/schemas/src/common.ts
+// ../../packages/schemas/src/common.ts
 import { z } from "zod";
 var uuid = z.string().uuid("Must be a valid id");
 var email = z.string().trim().toLowerCase().email("Enter a valid email address");
@@ -522,7 +522,7 @@ var password = z.string().min(8, "Password must be at least 8 characters").max(7
 var phone = z.string().trim().regex(/^\+?[0-9\s-]{7,15}$/, "Enter a valid phone number");
 var isoDate = z.string().datetime({ offset: true });
 
-// packages/schemas/src/auth.ts
+// ../../packages/schemas/src/auth.ts
 import { z as z2 } from "zod";
 var ROLES = ["patient", "doctor", "admin"];
 var roleSchema = z2.enum(ROLES);
@@ -562,7 +562,7 @@ var doctorApprovalSchema = z2.object({
   approve: z2.boolean()
 });
 
-// packages/schemas/src/appointments.ts
+// ../../packages/schemas/src/appointments.ts
 import { z as z3 } from "zod";
 var APPOINTMENT_STATUSES = [
   "PENDING",
@@ -582,7 +582,7 @@ var updateAppointmentSchema = z3.object({
   status: appointmentStatusSchema
 });
 
-// packages/schemas/src/consent.ts
+// ../../packages/schemas/src/consent.ts
 import { z as z4 } from "zod";
 var grantConsentSchema = z4.object({
   doctorId: uuid,
@@ -590,7 +590,7 @@ var grantConsentSchema = z4.object({
 });
 var consentIdSchema = z4.object({ consentId: uuid });
 
-// packages/schemas/src/ehr.ts
+// ../../packages/schemas/src/ehr.ts
 import { z as z5 } from "zod";
 var vitalsSchema = z5.object({
   patientId: z5.string().uuid(),
@@ -636,7 +636,7 @@ var medicationSchema = z5.object({
   endDate: z5.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional()
 });
 
-// packages/schemas/src/prescriptions.ts
+// ../../packages/schemas/src/prescriptions.ts
 import { z as z6 } from "zod";
 var drugSchema = z6.object({
   drugName: z6.string().trim().min(2, "Drug name required").max(120),
@@ -653,7 +653,7 @@ var prescriptionSchema = z6.object({
   notes: z6.string().trim().max(500).optional().default("")
 });
 
-// packages/schemas/src/payments.ts
+// ../../packages/schemas/src/payments.ts
 import { z as z7 } from "zod";
 var createPaymentIntentSchema = z7.object({
   invoiceId: uuid
@@ -661,7 +661,7 @@ var createPaymentIntentSchema = z7.object({
 var INVOICE_STATUSES = ["UNPAID", "PAID", "REFUNDED", "FAILED"];
 var invoiceStatusSchema = z7.enum(INVOICE_STATUSES);
 
-// packages/schemas/src/testing.ts
+// ../../packages/schemas/src/testing.ts
 import { z as z8 } from "zod";
 var TEST_CASE_TYPES = [
   "functional",
@@ -737,7 +737,7 @@ var defectUpdateSchema = z8.object({
   resolutionNotes: z8.string().trim().max(1e3).optional().default("")
 });
 
-// apps/api/src/lib/http.ts
+// ../api/src/lib/http.ts
 import { ZodError } from "zod";
 function badRequest(res, message, issues) {
   return res.status(400).json({ error: message, issues });
@@ -767,7 +767,7 @@ function parseBody(res, schema, body) {
   }
 }
 
-// apps/api/src/lib/audit.ts
+// ../api/src/lib/audit.ts
 async function writeAudit(params) {
   try {
     const supabase = getSupabaseAdmin();
@@ -785,7 +785,7 @@ async function writeAudit(params) {
   }
 }
 
-// apps/api/src/routes/auth.ts
+// ../api/src/routes/auth.ts
 import { createClient as createClient2 } from "@supabase/supabase-js";
 var authRouter = Router2();
 authRouter.post("/register", async (req, res) => {
@@ -940,10 +940,10 @@ authRouter.post("/reset-request", async (req, res) => {
   res.json({ message: "If that email is registered, a reset link has been sent." });
 });
 
-// apps/api/src/routes/doctors.ts
+// ../api/src/routes/doctors.ts
 import { Router as Router3 } from "express";
 
-// apps/api/src/middleware/auth.ts
+// ../api/src/middleware/auth.ts
 import jwt2 from "jsonwebtoken";
 async function requireAuth(req, res, next) {
   try {
@@ -988,7 +988,7 @@ async function requireAuth(req, res, next) {
   }
 }
 
-// apps/api/src/middleware/rbac.ts
+// ../api/src/middleware/rbac.ts
 function requireRole(...allowed) {
   return (req, res, next) => {
     if (!req.user) {
@@ -1006,7 +1006,7 @@ function requireRole(...allowed) {
   };
 }
 
-// apps/api/src/routes/doctors.ts
+// ../api/src/routes/doctors.ts
 var doctorsRouter = Router3();
 doctorsRouter.get("/", async (req, res) => {
   try {
@@ -1128,7 +1128,7 @@ doctorsRouter.put(
   }
 );
 
-// apps/api/src/routes/appointments.ts
+// ../api/src/routes/appointments.ts
 import { Router as Router4 } from "express";
 import { randomUUID as randomUUID2 } from "crypto";
 var appointmentsRouter = Router4();
@@ -1251,7 +1251,7 @@ appointmentsRouter.put("/:id", async (req, res) => {
   }
 });
 
-// apps/api/src/routes/consents.ts
+// ../api/src/routes/consents.ts
 import { Router as Router5 } from "express";
 var consentsRouter = Router5();
 consentsRouter.use(requireAuth);
@@ -1330,7 +1330,7 @@ consentsRouter.delete("/:id", requireRole("patient"), async (req, res) => {
   }
 });
 
-// apps/api/src/routes/ehr.ts
+// ../api/src/routes/ehr.ts
 import { Router as Router6 } from "express";
 var ehrRouter = Router6();
 ehrRouter.use(requireAuth);
@@ -1573,10 +1573,10 @@ ehrRouter.post("/:patientId/notes", requireRole("doctor"), async (req, res) => {
   }
 });
 
-// apps/api/src/routes/prescriptions.ts
+// ../api/src/routes/prescriptions.ts
 import { Router as Router7 } from "express";
 
-// apps/api/src/lib/pdf.ts
+// ../api/src/lib/pdf.ts
 import { Buffer } from "node:buffer";
 async function buildPrescriptionPdf(input) {
   const PdfPrinter = (await import("pdfmake")).default;
@@ -1653,7 +1653,7 @@ ${d.instructions}` : ""),
   });
 }
 
-// apps/api/src/routes/prescriptions.ts
+// ../api/src/routes/prescriptions.ts
 var prescriptionsRouter = Router7();
 prescriptionsRouter.use(requireAuth);
 prescriptionsRouter.get("/", async (req, res) => {
@@ -1758,7 +1758,7 @@ prescriptionsRouter.get("/:id/pdf", async (req, res) => {
   }
 });
 
-// apps/api/src/routes/payments.ts
+// ../api/src/routes/payments.ts
 import { Router as Router8 } from "express";
 var paymentsRouter = Router8();
 paymentsRouter.use(requireAuth);
@@ -1909,10 +1909,10 @@ paymentsRouter.post("/webhook", async (req, res) => {
   }
 });
 
-// apps/api/src/routes/fhir.ts
+// ../api/src/routes/fhir.ts
 import { Router as Router9 } from "express";
 
-// apps/api/src/lib/fhir-mapper.ts
+// ../api/src/lib/fhir-mapper.ts
 var FHIR_NS = "https://mediconnect.example/fhir";
 function toFhirPatient(patient, profile) {
   return {
@@ -2105,7 +2105,7 @@ function toFhirBundle(resources) {
   };
 }
 
-// apps/api/src/routes/fhir.ts
+// ../api/src/routes/fhir.ts
 var fhirRouter = Router9();
 fhirRouter.use(requireAuth);
 async function viewerCanAccessPatient(viewer, patientId) {
@@ -2241,7 +2241,7 @@ fhirRouter.get("/Bundle/:patientId", async (req, res) => {
   }
 });
 
-// apps/api/src/routes/admin.ts
+// ../api/src/routes/admin.ts
 import { Router as Router10 } from "express";
 var adminRouter = Router10();
 adminRouter.use(requireAuth, requireRole("admin"));
@@ -2373,7 +2373,7 @@ adminRouter.get("/analytics", async (_req, res) => {
   }
 });
 
-// apps/api/src/routes/testing.ts
+// ../api/src/routes/testing.ts
 import { Router as Router11 } from "express";
 var testingRouter = Router11();
 testingRouter.use(requireAuth, requireRole("admin"));
@@ -2676,7 +2676,7 @@ testingRouter.put("/defects/:id", async (req, res) => {
   }
 });
 
-// apps/api/src/index.ts
+// ../api/src/index.ts
 var app = express();
 app.disable("x-powered-by");
 app.use(

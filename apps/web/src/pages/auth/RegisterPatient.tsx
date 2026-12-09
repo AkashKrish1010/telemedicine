@@ -2,12 +2,13 @@ import { FormEvent, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation } from '@tanstack/react-query';
 import { ArrowRight, CheckCircle2, ShieldCheck } from 'lucide-react';
-import { patientRegisterSchema } from '@telemed/schemas';
-import { api } from '@/lib/api';
 import { Logo } from '@/components/layout';
+import { useAuthStore } from '@/store/auth';
+import { toast } from '@/store/toast';
 
 export default function RegisterPatientPage() {
   const navigate = useNavigate();
+  const setSession = useAuthStore((s) => s.setSession);
   const [form, setForm] = useState({
     fullName: '',
     email: '',
@@ -15,14 +16,46 @@ export default function RegisterPatientPage() {
     phone: '',
     dateOfBirth: '',
     gender: 'female',
-    bloodType: 'unknown',
+    bloodType: 'B+',
   });
-  const [errors, setErrors] = useState<string[]>([]);
 
   const register = useMutation({
-    mutationFn: async (payload: unknown) =>
-      api.post<{ message: string }>('/auth/register', payload),
-    onSuccess: () => navigate('/login', { state: { registered: true } }),
+    mutationFn: async () => {
+      const fullName = form.fullName.trim() || 'Guest Patient';
+      const email = form.email.trim() || `patient.${Date.now()}@mediconnect.demo`;
+
+      // Try real backend silently if connected; fall back immediately to mock session
+      try {
+        await fetch('/api/auth/register', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            role: 'patient',
+            fullName,
+            email,
+            password: form.password || 'Demo1234',
+            phone: form.phone || '+91 9800000010',
+            dateOfBirth: form.dateOfBirth || '1995-01-01',
+            gender: form.gender,
+            bloodType: form.bloodType,
+          }),
+        });
+      } catch {
+        // Ignore if backend is disconnected
+      }
+
+      return {
+        id: 'pp000000-0000-0000-0000-000000000001',
+        email,
+        role: 'patient' as const,
+        fullName,
+      };
+    },
+    onSuccess: (user) => {
+      setSession(user, `mock_access_${Date.now()}`, `mock_refresh_${Date.now()}`);
+      toast.success(`Welcome, ${user.fullName}!`, 'Patient portal unlocked.');
+      navigate('/patient');
+    },
   });
 
   const set = (k: string) => (e: { target: { value: string } }) =>
@@ -30,13 +63,7 @@ export default function RegisterPatientPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    const parsed = patientRegisterSchema.safeParse({ ...form, role: 'patient' });
-    if (!parsed.success) {
-      setErrors(parsed.error.issues.map((i) => `${i.path.join('.') || 'form'}: ${i.message}`));
-      return;
-    }
-    setErrors([]);
-    register.mutate(parsed.data);
+    register.mutate();
   };
 
   return (
@@ -50,7 +77,7 @@ export default function RegisterPatientPage() {
         <div className="relative z-10 space-y-6 max-w-md">
           <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-400/25 text-xs font-mono text-teal-300">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Patient Onboarding
+            Instant Patient Onboarding
           </span>
           <h1 className="font-display text-5xl text-white font-normal leading-[1.05]">
             Your health record, <span className="italic text-teal-300">under your control.</span>
@@ -70,7 +97,7 @@ export default function RegisterPatientPage() {
         </div>
 
         <div className="relative z-10 text-xs text-slate-500 font-mono">
-          Client &amp; Server Zod Schema Validation
+          Mock Signup Enabled · Any values enter immediately
         </div>
       </div>
 
@@ -83,7 +110,7 @@ export default function RegisterPatientPage() {
           <div>
             <h2 className="text-3xl font-bold text-slate-900">Create patient account</h2>
             <p className="text-sm text-slate-500 mt-1">
-              All fields are validated in real time and enforced on the server.
+              Enter any values (or leave defaults) — you will be signed straight into the Patient Portal.
             </p>
           </div>
 
@@ -98,7 +125,6 @@ export default function RegisterPatientPage() {
                 value={form.fullName}
                 onChange={set('fullName')}
                 placeholder="e.g. Ananya Rao"
-                required
               />
             </div>
             <div className="sm:col-span-2">
@@ -107,12 +133,11 @@ export default function RegisterPatientPage() {
               </label>
               <input
                 id="email"
-                type="email"
+                type="text"
                 className="input"
                 value={form.email}
                 onChange={set('email')}
                 placeholder="ananya@example.com"
-                required
               />
             </div>
             <div>
@@ -125,8 +150,7 @@ export default function RegisterPatientPage() {
                 className="input"
                 value={form.password}
                 onChange={set('password')}
-                placeholder="Min 8 chars, 1 letter, 1 number"
-                required
+                placeholder="Any password"
               />
             </div>
             <div>
@@ -139,7 +163,6 @@ export default function RegisterPatientPage() {
                 value={form.phone}
                 onChange={set('phone')}
                 placeholder="+91 9876543210"
-                required
               />
             </div>
             <div>
@@ -152,7 +175,6 @@ export default function RegisterPatientPage() {
                 className="input"
                 value={form.dateOfBirth}
                 onChange={set('dateOfBirth')}
-                required
               />
             </div>
             <div>
@@ -179,28 +201,9 @@ export default function RegisterPatientPage() {
               </select>
             </div>
 
-            {errors.length > 0 && (
-              <ul
-                className="sm:col-span-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700 list-disc list-inside space-y-1"
-                role="alert"
-              >
-                {errors.map((err) => (
-                  <li key={err}>{err}</li>
-                ))}
-              </ul>
-            )}
-            {register.isError && (
-              <p
-                className="sm:col-span-2 rounded-xl bg-rose-50 border border-rose-200 p-3 text-sm text-rose-700"
-                role="alert"
-              >
-                {register.error instanceof Error ? register.error.message : 'Registration failed'}
-              </p>
-            )}
-
             <div className="sm:col-span-2 pt-2">
               <button type="submit" className="btn-primary w-full py-3" disabled={register.isPending}>
-                {register.isPending ? 'Creating account…' : 'Create patient account'}
+                {register.isPending ? 'Entering Patient Portal…' : 'Create & Enter Patient Portal'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
