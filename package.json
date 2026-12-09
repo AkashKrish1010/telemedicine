@@ -12,7 +12,7 @@
     "dev:web": "npm run dev -w apps/web",
     "dev:api": "npm run dev -w apps/api",
     "build": "npm run build -w packages/schemas && npm run build -w apps/web",
-    "vercel-build": "npm run build -w packages/schemas && npm run build:emit -w apps/api && npm run build -w apps/web",
+    "vercel-build": "npm install -w packages/schemas && node scripts/build-api.mjs && npm run build -w apps/web",
     "test": "npm run test -w packages/schemas",
     "lint": "echo ok"
   },
