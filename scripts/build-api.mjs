@@ -25,6 +25,8 @@ await build({
     'cors',
     'dotenv',
     'zod',
+    'bcryptjs',
+    'jsonwebtoken',
   ],
   define: { 'process.env.VERCEL': '"1"' },
   alias: {

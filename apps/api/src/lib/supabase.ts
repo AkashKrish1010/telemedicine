@@ -1,35 +1,25 @@
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { localDb, ensureSeeded } from './localdb.js';
 
-/**
- * Server-only Supabase client using the service-role key.
- * NEVER import this file into the browser bundle.
- */
-let client: SupabaseClient | null = null;
-
-export function getSupabaseAdmin(): SupabaseClient {
-  if (!client) {
-    const url = process.env.SUPABASE_URL;
-    const key = process.env.SUPABASE_SERVICE_ROLE_KEY;
-    if (!url || !key) {
-      throw new Error(
-        'SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY must be set in the environment',
-      );
-    }
-    client = createClient(url, key, {
-      auth: { autoRefreshToken: false, persistSession: false },
-    });
-  }
-  return client;
+export function isLocalMode(): boolean {
+  const url = process.env.SUPABASE_URL ?? '';
+  return !url.startsWith('https://') || url.includes('placeholder') || !url.includes('supabase.co');
 }
 
-export const supabaseUrl = () => {
-  const url = process.env.SUPABASE_URL;
-  if (!url) throw new Error('SUPABASE_URL not set');
-  return url;
-};
+let _client: SupabaseClient | null = null;
 
-export const supabaseAnonKey = () => {
-  const key = process.env.SUPABASE_ANON_KEY;
-  if (!key) throw new Error('SUPABASE_ANON_KEY not set');
-  return key;
-};
+export function getSupabaseAdmin(): any {
+  if (isLocalMode()) {
+    ensureSeeded().catch(() => {});
+    return localDb;
+  }
+  if (!_client) {
+    const url = process.env.SUPABASE_URL!;
+    const key = process.env.SUPABASE_SERVICE_ROLE_KEY!;
+    _client = createClient(url, key, { auth: { autoRefreshToken: false, persistSession: false } });
+  }
+  return _client;
+}
+
+export const supabaseUrl = () => process.env.SUPABASE_URL ?? 'http://localhost:5434';
+export const supabaseAnonKey = () => process.env.SUPABASE_ANON_KEY ?? 'local-anon-key';

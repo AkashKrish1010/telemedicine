@@ -13,3 +13,5 @@ test-results/
 pgrst-out.log
 pgrst-err.log
 data/
+
+.vercel

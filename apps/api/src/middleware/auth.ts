@@ -1,64 +1,49 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getSupabaseAdmin } from '../lib/supabase.js';
+import { getSupabaseAdmin, isLocalMode } from '../lib/supabase.js';
+import { localDb, LOCAL_JWT_SECRET } from '../lib/localdb.js';
 import type { Role } from '@telemed/schemas';
 import { unauthorized } from '../lib/http.js';
+import jwt from 'jsonwebtoken';
 
-export type AuthUser = {
-  id: string;
-  email: string;
-  role: Role;
-  fullName: string;
-};
+export type AuthUser = { id: string; email: string; role: Role; fullName: string };
 
 declare global {
-  // eslint-disable-next-line @typescript-eslint/no-namespace
   namespace Express {
-    interface Request {
-      user?: AuthUser;
-    }
+    interface Request { user?: AuthUser; }
   }
 }
 
-/** Extracts and verifies the Supabase JWT, then loads the user's role from profiles. */
-export async function requireAuth(
-  req: Request,
-  res: Response,
-  next: NextFunction,
-): Promise<void> {
+export async function requireAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
   try {
     const header = req.headers.authorization;
-    if (!header?.startsWith('Bearer ')) {
-      unauthorized(res);
-      return;
-    }
+    if (!header?.startsWith('Bearer ')) { unauthorized(res); return; }
     const token = header.slice(7);
 
+    let userId: string;
+    let userEmail: string;
+
+    if (isLocalMode()) {
+      // Verify JWT locally
+      let payload: any;
+      try { payload = jwt.verify(token, LOCAL_JWT_SECRET); }
+      catch { unauthorized(res, 'Invalid or expired session'); return; }
+      userId = payload.sub;
+      userEmail = payload.email ?? '';
+    } else {
+      const supabase = getSupabaseAdmin();
+      const { data: userData, error: userErr } = await supabase.auth.getUser(token);
+      if (userErr || !userData?.user) { unauthorized(res, 'Invalid or expired session'); return; }
+      userId = userData.user.id;
+      userEmail = userData.user.email ?? '';
+    }
+
     const supabase = getSupabaseAdmin();
-    const { data: userData, error: userErr } = await supabase.auth.getUser(token);
-    if (userErr || !userData?.user) {
-      unauthorized(res, 'Invalid or expired session');
-      return;
-    }
+    const { data: profile } = await supabase
+      .from('profiles').select('id, role, display_name, email').eq('id', userId).single();
 
-    const { data: profile, error: profileErr } = await supabase
-      .from('profiles')
-      .select('id, role, display_name, email')
-      .eq('id', userData.user.id)
-      .single();
+    if (!profile) { unauthorized(res, 'No profile found for this account'); return; }
 
-    if (profileErr || !profile) {
-      unauthorized(res, 'No profile found for this account');
-      return;
-    }
-
-    req.user = {
-      id: profile.id,
-      email: profile.email ?? userData.user.email ?? '',
-      role: profile.role as Role,
-      fullName: profile.display_name,
-    };
+    req.user = { id: userId, email: (profile.email as string) || userEmail, role: profile.role as Role, fullName: profile.display_name as string };
     next();
-  } catch (err) {
-    next(err);
-  }
+  } catch (err) { next(err); }
 }
