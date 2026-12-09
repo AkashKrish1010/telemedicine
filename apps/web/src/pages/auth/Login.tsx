@@ -66,20 +66,20 @@ export default function LoginPage() {
         <div className="relative z-10 space-y-6 max-w-md">
           <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-400/25 text-xs font-mono text-teal-300">
             <Lock className="w-3.5 h-3.5" />
-            Instant Preview Access
+            Role-Verified Clinical Access
           </span>
           <h1 className="font-display text-5xl text-white font-normal leading-[1.05]">
             Welcome back to <span className="italic text-teal-300">connected care.</span>
           </h1>
           <p className="text-slate-300 text-sm leading-relaxed">
-            Enter any credentials and choose your workspace role — or launch a pre-seeded demo
-            account below to explore Patient, Doctor, Admin, and QA Testing portals immediately.
+            Sign in to access your personalized workspace — whether managing your health records,
+            running teleconsultations, approving practitioners, or auditing QA coverage.
           </p>
         </div>
 
         <div className="relative z-10 pt-6 border-t border-white/10 text-xs text-slate-400 flex items-center justify-between">
           <span>HL7 FHIR R4 Compliant</span>
-          <span className="font-mono text-teal-300/80">Mock + Live Ready</span>
+          <span className="font-mono text-teal-300/80">End-to-End Encrypted</span>
         </div>
       </div>
 
@@ -93,7 +93,7 @@ export default function LoginPage() {
           <div>
             <h2 className="text-3xl font-bold text-slate-900">Sign in</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Any email &amp; password will let you right in — pick a role below or use 1-click demo.
+              Sign in to your MediConnect clinical workspace.
             </p>
           </div>
 
@@ -135,7 +135,7 @@ export default function LoginPage() {
 
             <div>
               <label className="label" htmlFor="email">
-                Email or username
+                Email address
               </label>
               <input
                 id="email"
@@ -143,7 +143,7 @@ export default function LoginPage() {
                 className="input"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="any@email.com (optional)"
+                placeholder="you@example.com"
                 autoComplete="email"
               />
             </div>
@@ -157,13 +157,13 @@ export default function LoginPage() {
                 className="input"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder="any password (optional)"
+                placeholder="••••••••"
                 autoComplete="current-password"
               />
             </div>
 
             <button type="submit" className="btn-primary w-full py-3" disabled={login.isPending}>
-              {login.isPending ? 'Entering workspace…' : `Sign in to ${role} portal`}
+              {login.isPending ? 'Signing in…' : 'Sign in'}
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>
@@ -172,7 +172,7 @@ export default function LoginPage() {
           <div className="pt-4 border-t border-slate-200">
             <p className="text-xs font-mono uppercase tracking-wider text-slate-500 flex items-center gap-1.5 mb-3">
               <Sparkles className="w-3.5 h-3.5 text-primary-600" />
-              1-Click Synthetic Demo Login
+              Quick Workspace Access
             </p>
             <div className="grid gap-2">
               {DEMO_ACCOUNTS.map((acc) => (

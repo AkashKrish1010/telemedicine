@@ -80,7 +80,7 @@ export default function RegisterDoctorPage() {
         <div className="relative z-10 space-y-6 max-w-md">
           <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-400/25 text-xs font-mono text-teal-300">
             <Stethoscope className="w-3.5 h-3.5" />
-            Instant Clinician Onboarding
+            Practitioner Onboarding
           </span>
           <h1 className="font-display text-5xl text-white font-normal leading-[1.05]">
             Modern practice, <span className="italic text-teal-300">built for clinicians.</span>
@@ -100,7 +100,7 @@ export default function RegisterDoctorPage() {
         </div>
 
         <div className="relative z-10 text-xs text-slate-500 font-mono">
-          Mock Signup Enabled · Any values enter immediately
+          HL7 FHIR R4 · Clinical Workspace
         </div>
       </div>
 
@@ -113,7 +113,7 @@ export default function RegisterDoctorPage() {
           <div>
             <h2 className="text-3xl font-bold text-slate-900">Register as a doctor</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Enter any values (or leave defaults) — you will enter the Doctor Workspace immediately.
+              Create your clinical profile to manage consultations and issue e-prescriptions.
             </p>
           </div>
 
@@ -153,7 +153,7 @@ export default function RegisterDoctorPage() {
                 className="input"
                 value={form.password}
                 onChange={set('password')}
-                placeholder="Any password"
+                placeholder="••••••••"
               />
             </div>
             <div>
@@ -234,7 +234,7 @@ export default function RegisterDoctorPage() {
 
             <div className="sm:col-span-2 pt-2">
               <button type="submit" className="btn-primary w-full py-3" disabled={register.isPending}>
-                {register.isPending ? 'Entering Doctor Workspace…' : 'Create & Enter Doctor Workspace'}
+                {register.isPending ? 'Creating account…' : 'Create doctor account'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

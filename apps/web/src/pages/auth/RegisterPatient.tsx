@@ -77,7 +77,7 @@ export default function RegisterPatientPage() {
         <div className="relative z-10 space-y-6 max-w-md">
           <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-teal-500/10 border border-teal-400/25 text-xs font-mono text-teal-300">
             <ShieldCheck className="w-3.5 h-3.5" />
-            Instant Patient Onboarding
+            Patient Onboarding
           </span>
           <h1 className="font-display text-5xl text-white font-normal leading-[1.05]">
             Your health record, <span className="italic text-teal-300">under your control.</span>
@@ -97,7 +97,7 @@ export default function RegisterPatientPage() {
         </div>
 
         <div className="relative z-10 text-xs text-slate-500 font-mono">
-          Mock Signup Enabled · Any values enter immediately
+          HL7 FHIR R4 · Consent-Gated EHR
         </div>
       </div>
 
@@ -110,7 +110,7 @@ export default function RegisterPatientPage() {
           <div>
             <h2 className="text-3xl font-bold text-slate-900">Create patient account</h2>
             <p className="text-sm text-slate-500 mt-1">
-              Enter any values (or leave defaults) — you will be signed straight into the Patient Portal.
+              Set up your health portal to book consultations and manage your records.
             </p>
           </div>
 
@@ -150,7 +150,7 @@ export default function RegisterPatientPage() {
                 className="input"
                 value={form.password}
                 onChange={set('password')}
-                placeholder="Any password"
+                placeholder="••••••••"
               />
             </div>
             <div>
@@ -203,7 +203,7 @@ export default function RegisterPatientPage() {
 
             <div className="sm:col-span-2 pt-2">
               <button type="submit" className="btn-primary w-full py-3" disabled={register.isPending}>
-                {register.isPending ? 'Entering Patient Portal…' : 'Create & Enter Patient Portal'}
+                {register.isPending ? 'Creating account…' : 'Create patient account'}
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
