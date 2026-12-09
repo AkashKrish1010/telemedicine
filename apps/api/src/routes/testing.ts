@@ -115,9 +115,9 @@ testingRouter.get('/cases', async (req, res) => {
       .from('test_cases')
       .select('*, suites:test_suites(id, name)')
       .order('created_at', { ascending: false });
-    if (typeof req.query.module === 'string') query = query.eq('module', req.query.module);
-    if (typeof req.query.priority === 'string') query = query.eq('priority', req.query.priority);
-    if (typeof req.query.suiteId === 'string') query = query.eq('suite_id', req.query.suiteId);
+    if (typeof req.query.module === 'string' && req.query.module) query = query.eq('module', req.query.module);
+    if (typeof req.query.priority === 'string' && req.query.priority) query = query.eq('priority', req.query.priority);
+    if (typeof req.query.suiteId === 'string' && req.query.suiteId) query = query.eq('suite_id', req.query.suiteId);
     const { data, error } = await query;
     if (error) return serverError(res, error);
     res.json({ cases: data });
@@ -170,7 +170,7 @@ testingRouter.post('/cases', async (req, res) => {
 
 testingRouter.put('/cases/:id', async (req, res) => {
   try {
-    const parsed = parseBody(res, testCaseSchema, { ...req.body, suiteId: req.body?.suiteId ?? undefined });
+    const parsed = parseBody(res, testCaseSchema, { ...req.body, suiteId: req.body?.suiteId || undefined });
     if (!parsed) return;
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase
@@ -350,7 +350,7 @@ testingRouter.get('/defects', async (req, res) => {
         assignee:profiles!defects_assigned_to_fkey(id, display_name)
       `)
       .order('created_at', { ascending: false });
-    if (typeof req.query.status === 'string') query = query.eq('status', req.query.status);
+    if (typeof req.query.status === 'string' && req.query.status) query = query.eq('status', req.query.status);
     const { data, error } = await query;
     if (error) return serverError(res, error);
     res.json({ defects: data });

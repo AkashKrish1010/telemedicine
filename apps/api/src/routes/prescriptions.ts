@@ -137,8 +137,10 @@ prescriptionsRouter.get('/:id/pdf', async (req, res) => {
       drugs: (rx.drugs as { drugName: string; dosage: string; frequency: string; durationDays: number; instructions?: string }[]) ?? [],
       notes: rx.notes ?? '',
       doctorName: doctor.data?.display_name ?? 'Unknown doctor',
-      patientName:
-        (patient.data?.profiles as { display_name?: string } | null)?.display_name ?? 'Unknown patient',
+      patientName: (() => {
+        const prof = patient.data?.profiles as { display_name?: string } | { display_name?: string }[] | null | undefined;
+        return (Array.isArray(prof) ? prof[0]?.display_name : prof?.display_name) ?? 'Unknown patient';
+      })(),
     });
 
     res.setHeader('Content-Type', 'application/pdf');

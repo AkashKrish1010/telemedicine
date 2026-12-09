@@ -1,11 +1,14 @@
 import { FormEvent, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Lock, ShieldCheck, ShieldOff } from 'lucide-react';
 import { api } from '@/lib/api';
+import { formatDate, formatDoctorName } from '@/lib/format';
+import { toast } from '@/store/toast';
 
 type Doctor = {
   id: string;
   specialization: string;
-  profiles: { display_name: string } | { display_name: string }[];
+  profiles: { display_name: string } | { display_name: string }[] | null;
 };
 
 type Consent = {
@@ -14,12 +17,12 @@ type Consent = {
   scope: string;
   granted_at: string;
   revoked_at: string | null;
-  doctor?: { display_name?: string };
+  doctor?: { display_name?: string } | null;
 };
 
 function displayName(d: Doctor) {
   const p = Array.isArray(d.profiles) ? d.profiles[0] : d.profiles;
-  return p?.display_name ?? 'Unknown';
+  return formatDoctorName(p?.display_name);
 }
 
 export default function PatientConsent() {
@@ -40,14 +43,20 @@ export default function PatientConsent() {
   const grant = useMutation({
     mutationFn: (body: unknown) => api.post('/consents', body),
     onSuccess: () => {
+      toast.success('Consent granted', 'Selected doctor can now inspect your EHR.');
       setSelectedDoctor('');
       qc.invalidateQueries({ queryKey: ['consents'] });
     },
+    onError: (err) => toast.error('Grant failed', err instanceof Error ? err.message : 'Error'),
   });
 
   const revoke = useMutation({
     mutationFn: (id: string) => api.del(`/consents/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['consents'] }),
+    onSuccess: () => {
+      toast.info('Consent revoked', 'Doctor access has been blocked immediately.');
+      qc.invalidateQueries({ queryKey: ['consents'] });
+    },
+    onError: (err) => toast.error('Revoke failed', err instanceof Error ? err.message : 'Error'),
   });
 
   const submit = (e: FormEvent) => {
@@ -60,82 +69,113 @@ export default function PatientConsent() {
   const revoked = (consentsQ.data?.consents ?? []).filter((c) => c.revoked_at);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 w-full">
       <div>
-        <h1 className="text-2xl">Consent management</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold text-slate-900">Consent &amp; Privacy Control</h1>
         <p className="text-sm text-slate-500 mt-1">
-          Control which doctors can access your health record.
+          Zero-trust EHR gating: grant or revoke practitioner access to your health record and FHIR bundle.
         </p>
       </div>
 
       <div className="card">
-        <h2 className="text-lg mb-3">Grant access to a doctor</h2>
-        <form className="flex flex-col sm:flex-row gap-3" onSubmit={submit}>
+        <div className="flex items-center gap-2 mb-4">
+          <Lock className="w-4 h-4 text-primary-700" />
+          <h2 className="text-lg font-semibold text-slate-900">Grant access to a doctor</h2>
+        </div>
+        <form className="grid gap-3 sm:grid-cols-12" onSubmit={submit}>
           <select
-            className="input flex-1"
+            className="input sm:col-span-6"
             value={selectedDoctor}
             onChange={(e) => setSelectedDoctor(e.target.value)}
             required
           >
-            <option value="">Select a doctor…</option>
+            <option value="">Select an approved doctor…</option>
             {(doctorsQ.data?.doctors ?? []).map((d) => (
-              <option key={d.id} value={d.id}>Dr. {displayName(d)} — {d.specialization}</option>
+              <option key={d.id} value={d.id}>
+                {displayName(d)} — {d.specialization}
+              </option>
             ))}
           </select>
-          <select className="input sm:w-56" value={scope} onChange={(e) => setScope(e.target.value as typeof scope)}>
-            <option value="ehr_full">Full EHR access</option>
+          <select
+            className="input sm:col-span-4"
+            value={scope}
+            onChange={(e) => setScope(e.target.value as typeof scope)}
+          >
+            <option value="ehr_full">Full EHR &amp; FHIR Bundle access</option>
             <option value="consultation_only">Consultation only</option>
           </select>
-          <button type="submit" className="btn-primary" disabled={grant.isPending}>
-            {grant.isPending ? 'Granting…' : 'Grant consent'}
+          <button type="submit" className="btn-primary sm:col-span-2" disabled={grant.isPending}>
+            {grant.isPending ? 'Granting…' : 'Grant access'}
           </button>
         </form>
-        {grant.isError && (
-          <p className="text-sm text-red-600 mt-2">{grant.error instanceof Error ? grant.error.message : 'Failed'}</p>
-        )}
       </div>
 
-      <div className="card">
-        <h2 className="text-lg mb-3">Active consents</h2>
-        {active.length === 0 ? (
-          <p className="text-slate-400 text-sm">No active consents.</p>
-        ) : (
-          <ul className="divide-y divide-slate-100">
-            {active.map((c) => (
-              <li key={c.id} className="py-3 flex items-center justify-between gap-3">
-                <div>
-                  <p className="font-medium">Dr. {c.doctor?.display_name ?? c.doctor_id}</p>
-                  <p className="text-xs text-slate-400">
-                    {c.scope === 'ehr_full' ? 'Full EHR access' : 'Consultation only'} ·
-                    Granted {new Date(c.granted_at).toLocaleDateString()}
-                  </p>
-                </div>
-                <button
-                  className="btn-danger text-sm"
-                  onClick={() => revoke.mutate(c.id)}
-                  disabled={revoke.isPending}
-                >
-                  Revoke
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      {revoked.length > 0 && (
+      <div className="grid gap-6 lg:grid-cols-2">
         <div className="card">
-          <h2 className="text-lg mb-3">Revoked consents</h2>
-          <ul className="divide-y divide-slate-100">
-            {revoked.map((c) => (
-              <li key={c.id} className="py-2 flex justify-between text-sm text-slate-500">
-                <span>Dr. {c.doctor?.display_name ?? c.doctor_id}</span>
-                <span>Revoked {new Date(c.revoked_at!).toLocaleDateString()}</span>
-              </li>
-            ))}
-          </ul>
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-emerald-600" />
+              <h2 className="text-lg font-semibold text-slate-900">Active consents</h2>
+            </div>
+            <span className="badge-green">{active.length} active</span>
+          </div>
+
+          {active.length === 0 ? (
+            <p className="text-slate-400 text-sm py-6 text-center">No active consents granted.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {active.map((c) => (
+                <li key={c.id} className="py-3.5 flex items-center justify-between gap-3">
+                  <div>
+                    <p className="font-semibold text-slate-900">
+                      {formatDoctorName(c.doctor?.display_name ?? c.doctor_id.slice(0, 8))}
+                    </p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                      <span className="badge-teal mr-2">
+                        {c.scope === 'ehr_full' ? 'Full EHR' : 'Consultation only'}
+                      </span>
+                      Granted {formatDate(c.granted_at)}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-danger text-xs py-1.5 px-3"
+                    onClick={() => revoke.mutate(c.id)}
+                    disabled={revoke.isPending}
+                  >
+                    Revoke
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
-      )}
+
+        <div className="card">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <ShieldOff className="w-5 h-5 text-slate-400" />
+              <h2 className="text-lg font-semibold text-slate-900">Revoked history</h2>
+            </div>
+            <span className="badge-gray">{revoked.length}</span>
+          </div>
+
+          {revoked.length === 0 ? (
+            <p className="text-slate-400 text-sm py-6 text-center">No revoked consents on record.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {revoked.map((c) => (
+                <li key={c.id} className="py-3 flex items-center justify-between text-sm text-slate-500">
+                  <span className="font-medium text-slate-700">
+                    {formatDoctorName(c.doctor?.display_name ?? c.doctor_id.slice(0, 8))}
+                  </span>
+                  <span className="font-mono text-xs">Revoked {formatDate(c.revoked_at)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

@@ -22,6 +22,10 @@ function getTable(name) {
 function allRows(name) {
   return Array.from(getTable(name).values());
 }
+function getById(name, id) {
+  if (typeof id !== "string") return null;
+  return getTable(name).get(id) ?? null;
+}
 function insertRow(name, row) {
   const id = row.id ?? randomUUID();
   const r = { ...row, id, created_at: row.created_at ?? (/* @__PURE__ */ new Date()).toISOString() };
@@ -37,10 +41,101 @@ function upsertRow(name, row, conflictKey) {
   }
   return insertRow(name, row);
 }
+function hydrateRow(table, row, selectRaw) {
+  if (!selectRaw || selectRaw === "*") return { ...row };
+  const out = { ...row };
+  if (table === "doctors" && selectRaw.includes("profiles")) {
+    const profile = getById("profiles", row.id);
+    if (selectRaw.includes("profiles!inner") && !profile) return null;
+    out.profiles = profile ? { id: profile.id, display_name: profile.display_name, email: profile.email, phone: profile.phone } : null;
+  }
+  if (table === "patients" && selectRaw.includes("profiles")) {
+    const profile = getById("profiles", row.id);
+    out.profiles = profile ? { id: profile.id, display_name: profile.display_name, email: profile.email, phone: profile.phone } : null;
+  }
+  if (table === "appointments") {
+    if (selectRaw.includes("patient:")) {
+      const p = getById("profiles", row.patient_id);
+      out.patient = p ? { id: p.id, display_name: p.display_name, email: p.email } : null;
+    }
+    if (selectRaw.includes("doctor:")) {
+      const d = getById("profiles", row.doctor_id);
+      out.doctor = d ? { id: d.id, display_name: d.display_name, email: d.email } : null;
+    }
+  }
+  if (table === "consents") {
+    if (selectRaw.includes("doctor:")) {
+      const d = getById("profiles", row.doctor_id);
+      out.doctor = d ? { id: d.id, display_name: d.display_name, email: d.email } : null;
+    }
+    if (selectRaw.includes("patient:")) {
+      const p = getById("profiles", row.patient_id);
+      out.patient = p ? { id: p.id, display_name: p.display_name, email: p.email } : null;
+    }
+  }
+  if (table === "prescriptions") {
+    if (selectRaw.includes("doctor:")) {
+      const d = getById("profiles", row.doctor_id);
+      out.doctor = d ? { id: d.id, display_name: d.display_name } : null;
+    }
+    if (selectRaw.includes("patient:")) {
+      const p = getById("profiles", row.patient_id);
+      out.patient = p ? { id: p.id, display_name: p.display_name } : null;
+    }
+  }
+  if (table === "invoices" && selectRaw.includes("appointment:")) {
+    const appt = getById("appointments", row.appointment_id);
+    out.appointment = appt ? { id: appt.id, slot_start: appt.slot_start, reason: appt.reason, doctor_id: appt.doctor_id } : null;
+  }
+  if (table === "audit_logs" && selectRaw.includes("profiles")) {
+    const p = getById("profiles", row.user_id);
+    out.profiles = p ? { display_name: p.display_name } : null;
+  }
+  if (table === "test_cases" && selectRaw.includes("suites:")) {
+    const s = getById("test_suites", row.suite_id);
+    out.suites = s ? { id: s.id, name: s.name } : null;
+  }
+  if (table === "test_suites" && selectRaw.includes("test_cases(count)")) {
+    const count = allRows("test_cases").filter((c) => c.suite_id === row.id).length;
+    out.test_cases = [{ count }];
+  }
+  if (table === "test_runs") {
+    if (selectRaw.includes("suites:")) {
+      const s = getById("test_suites", row.suite_id);
+      out.suites = s ? { name: s.name } : null;
+    }
+    if (selectRaw.includes("executions:")) {
+      out.executions = allRows("test_executions").filter((e) => e.run_id === row.id).map((e) => ({ status: e.status }));
+    }
+  }
+  if (table === "test_executions" && selectRaw.includes("test_cases")) {
+    const tc = getById("test_cases", row.case_id);
+    out.test_cases = tc ? {
+      id: tc.id,
+      title: tc.title,
+      module: tc.module,
+      priority: tc.priority,
+      type: tc.type,
+      steps: tc.steps,
+      expected_result: tc.expected_result
+    } : null;
+  }
+  if (table === "defects") {
+    if (selectRaw.includes("cases:")) {
+      const tc = getById("test_cases", row.case_id);
+      out.cases = tc ? { title: tc.title, module: tc.module } : null;
+    }
+    if (selectRaw.includes("assignee:")) {
+      const p = getById("profiles", row.assigned_to);
+      out.assignee = p ? { id: p.id, display_name: p.display_name } : null;
+    }
+  }
+  return out;
+}
 var Query = class {
   _table;
   _filters = [];
-  _selectCols = null;
+  _selectRaw = "*";
   _orderBy = null;
   _lim = null;
   _single = false;
@@ -54,7 +149,7 @@ var Query = class {
     this._table = table;
   }
   select(cols = "*", opts) {
-    if (cols !== "*") this._selectCols = cols.split(",").map((c) => c.trim().split(/[!(]/)[0].trim());
+    this._selectRaw = cols;
     if (opts?.head) this._countOnly = true;
     return this;
   }
@@ -97,7 +192,7 @@ var Query = class {
   }
   not(col, op, val) {
     if (op === "in") {
-      const arr = String(val).replace(/[()""]/g, "").split(",");
+      const arr = String(val).replace(/[()""]/g, "").split(",").map((s) => s.trim());
       this._filters.push((r) => !arr.includes(String(r[col])));
     }
     return this;
@@ -142,16 +237,12 @@ var Query = class {
   async throwOnError() {
     return this;
   }
-  // Execute
+  // Execute (ensures seed is complete before touching store)
   then(resolve, reject) {
-    try {
-      resolve(this._exec());
-    } catch (e) {
-      reject(e);
-    }
+    ensureSeeded().then(() => resolve(this._exec())).catch(reject);
   }
-  // Also support await directly
   async execute() {
+    await ensureSeeded();
     return this._exec();
   }
   _exec() {
@@ -168,20 +259,21 @@ var Query = class {
       return { data: upserted, error: null };
     }
     if (this._updateData !== null) {
-      let rows2 = allRows(this._table).filter((r) => this._filters.every((f) => f(r)));
-      rows2.forEach((r) => {
+      const rows2 = allRows(this._table).filter((r) => this._filters.every((f) => f(r)));
+      const updatedRows = rows2.map((r) => {
         const updated = { ...r, ...this._updateData, id: r.id, updated_at: (/* @__PURE__ */ new Date()).toISOString() };
         getTable(this._table).set(r.id, updated);
+        return updated;
       });
-      if (this._single) return { data: rows2[0] ?? null, error: null };
-      return { data: rows2, error: null };
+      if (this._single) return { data: updatedRows[0] ?? null, error: null };
+      return { data: updatedRows, error: null };
     }
     if (this._deleteFlag) {
       const rows2 = allRows(this._table).filter((r) => this._filters.every((f) => f(r)));
       rows2.forEach((r) => getTable(this._table).delete(r.id));
       return { data: rows2, error: null };
     }
-    let rows = allRows(this._table).filter((r) => this._filters.every((f) => f(r)));
+    let rows = allRows(this._table).filter((r) => this._filters.every((f) => f(r))).map((r) => hydrateRow(this._table, r, this._selectRaw)).filter((r) => r !== null);
     if (this._orderBy) {
       const { col, asc } = this._orderBy;
       rows.sort((a, b) => {
@@ -192,7 +284,7 @@ var Query = class {
     }
     if (this._lim) rows = rows.slice(0, this._lim);
     if (this._countOnly) return { data: null, error: null, count: rows.length };
-    if (this._single) return { data: rows[0] ?? null, error: rows[0] ? null : null };
+    if (this._single) return { data: rows[0] ?? null, error: null };
     if (this._maybeSingle) return { data: rows[0] ?? null, error: null };
     return { data: rows, error: null, count: rows.length };
   }
@@ -202,6 +294,7 @@ var localDb = {
   auth: {
     admin: {
       createUser: async (opts) => {
+        await ensureSeeded();
         const existing = allRows("auth_users").find((u) => u.email === opts.email.toLowerCase());
         if (existing) return { data: null, error: { message: "User already registered", status: 422 } };
         const hash = await bcrypt.hash(opts.password, 10);
@@ -216,18 +309,22 @@ var localDb = {
         return { data: { user }, error: null };
       },
       deleteUser: async (id) => {
+        await ensureSeeded();
         getTable("auth_users").delete(id);
         return { data: {}, error: null };
       },
       listUsers: async () => {
+        await ensureSeeded();
         return { data: { users: allRows("auth_users") }, error: null };
       },
       getUserById: async (id) => {
+        await ensureSeeded();
         const user = getTable("auth_users").get(id);
         return { data: { user: user ?? null }, error: user ? null : { message: "Not found" } };
       }
     },
     getUser: async (token) => {
+      await ensureSeeded();
       try {
         const payload = jwt.verify(token, LOCAL_JWT_SECRET);
         const user = getTable("auth_users").get(payload.sub);
@@ -237,6 +334,7 @@ var localDb = {
       }
     },
     signInWithPassword: async (creds) => {
+      await ensureSeeded();
       const user = allRows("auth_users").find((u) => u.email === creds.email.toLowerCase());
       if (!user) return { data: null, error: { message: "Invalid login credentials" } };
       const ok = await bcrypt.compare(creds.password, user.encrypted_password);
@@ -246,6 +344,7 @@ var localDb = {
       return { data: { session: { access_token: accessToken, refresh_token: refreshToken, expires_in: 3600 }, user }, error: null };
     },
     refreshSession: async (opts) => {
+      await ensureSeeded();
       try {
         const p = jwt.verify(opts.refresh_token, LOCAL_JWT_SECRET);
         const user = getTable("auth_users").get(p.sub);
@@ -259,30 +358,32 @@ var localDb = {
     }
   }
 };
-var seeded = false;
-async function ensureSeeded() {
-  if (seeded) return;
-  seeded = true;
+var seedPromise = null;
+function ensureSeeded() {
+  if (!seedPromise) seedPromise = _seedAll();
+  return seedPromise;
+}
+async function _seedAll() {
   const PASSWORD = "Test1234";
-  const mkUser = async (id, email2, name, role, phone2) => {
-    const hash = await bcrypt.hash(PASSWORD, 8);
-    insertRow("auth_users", { id, email: email2, encrypted_password: hash, email_confirmed_at: (/* @__PURE__ */ new Date()).toISOString(), raw_user_meta_data: { full_name: name, role } });
+  const sharedHash = await bcrypt.hash(PASSWORD, 8);
+  const mkUser = (id, email2, name, role, phone2) => {
+    insertRow("auth_users", { id, email: email2, encrypted_password: sharedHash, email_confirmed_at: (/* @__PURE__ */ new Date()).toISOString(), raw_user_meta_data: { full_name: name, role } });
     insertRow("profiles", { id, email: email2, role, display_name: name, phone: phone2 });
   };
   const adminId = "a0000000-0000-0000-0000-000000000001";
-  await mkUser(adminId, "admin@mediconnect.test", "System Administrator", "admin", "+91 9000000001");
+  mkUser(adminId, "admin@mediconnect.test", "System Administrator", "admin", "+91 9000000001");
   const d1 = "dd000000-0000-0000-0000-000000000001";
   const d2 = "dd000000-0000-0000-0000-000000000002";
   const d3 = "dd000000-0000-0000-0000-000000000003";
   const d4 = "dd000000-0000-0000-0000-000000000004";
-  await mkUser(d1, "mehta@mediconnect.test", "Dr. Anjali Mehta", "doctor", "+91 9000000010");
-  await mkUser(d2, "rao@mediconnect.test", "Dr. Vikram Rao", "doctor", "+91 9000000011");
-  await mkUser(d3, "iyer@mediconnect.test", "Dr. Lakshmi Iyer", "doctor", "+91 9000000012");
-  await mkUser(d4, "khan@mediconnect.test", "Dr. Imran Khan", "doctor", "+91 9000000013");
-  insertRow("doctors", { id: d1, specialization: "Cardiology", license_number: "MCI-CARD-44101", years_experience: 12, consult_fee: 800, bio: "Interventional cardiologist focused on preventive heart care.", approval_status: "APPROVED" });
-  insertRow("doctors", { id: d2, specialization: "General Medicine", license_number: "MCI-GEN-55023", years_experience: 8, consult_fee: 500, bio: "Family medicine with a focus on diabetes and hypertension.", approval_status: "APPROVED" });
-  insertRow("doctors", { id: d3, specialization: "Dermatology", license_number: "MCI-DERM-33087", years_experience: 6, consult_fee: 600, bio: "Clinical and cosmetic dermatology.", approval_status: "APPROVED" });
-  insertRow("doctors", { id: d4, specialization: "Pediatrics", license_number: "MCI-PED-77012", years_experience: 4, consult_fee: 450, bio: "Awaiting verification.", approval_status: "PENDING" });
+  mkUser(d1, "mehta@mediconnect.test", "Anjali Mehta", "doctor", "+91 9000000010");
+  mkUser(d2, "rao@mediconnect.test", "Vikram Rao", "doctor", "+91 9000000011");
+  mkUser(d3, "iyer@mediconnect.test", "Lakshmi Iyer", "doctor", "+91 9000000012");
+  mkUser(d4, "khan@mediconnect.test", "Imran Khan", "doctor", "+91 9000000013");
+  insertRow("doctors", { id: d1, specialization: "Cardiology", license_number: "MCI-CARD-44101", years_experience: 12, consult_fee: 800, bio: "Interventional cardiologist focused on preventive heart care and lipid optimization.", approval_status: "APPROVED" });
+  insertRow("doctors", { id: d2, specialization: "General Medicine", license_number: "MCI-GEN-55023", years_experience: 8, consult_fee: 500, bio: "Family medicine specialist with a focus on diabetes, hypertension, and longitudinal primary care.", approval_status: "APPROVED" });
+  insertRow("doctors", { id: d3, specialization: "Dermatology", license_number: "MCI-DERM-33087", years_experience: 6, consult_fee: 600, bio: "Clinical and cosmetic dermatology, teledermatology triage, and chronic skin conditions.", approval_status: "APPROVED" });
+  insertRow("doctors", { id: d4, specialization: "Pediatrics", license_number: "MCI-PED-77012", years_experience: 4, consult_fee: 450, bio: "Pediatric wellness and developmental care specialist awaiting credential verification.", approval_status: "PENDING" });
   const patients = [
     ["pp000000-0000-0000-0000-000000000001", "priya.sharma@mediconnect.test", "Priya Sharma", "1992-04-15", "female", "B+"],
     ["pp000000-0000-0000-0000-000000000002", "arjun.patel@mediconnect.test", "Arjun Patel", "1985-11-02", "male", "O+"],
@@ -292,31 +393,41 @@ async function ensureSeeded() {
     ["pp000000-0000-0000-0000-000000000006", "deepak.kumar@mediconnect.test", "Deepak Kumar", "1988-03-17", "male", "O-"]
   ];
   for (const [id, email2, name, dob, gender, blood] of patients) {
-    await mkUser(id, email2, name, "patient", "+91 9800000010");
+    mkUser(id, email2, name, "patient", "+91 9800000010");
     insertRow("patients", { id, date_of_birth: dob, gender, blood_type: blood });
   }
   const p1 = patients[0][0];
   const p2 = patients[1][0];
   const p3 = patients[2][0];
   const p4 = patients[3][0];
-  for (const pid of [p1, p2, p3, p4]) insertRow("consents", { patient_id: pid, doctor_id: d1, scope: "ehr_full", granted_at: (/* @__PURE__ */ new Date()).toISOString() });
-  insertRow("consents", { patient_id: p1, doctor_id: d2, scope: "ehr_full", granted_at: (/* @__PURE__ */ new Date()).toISOString() });
-  insertRow("consents", { patient_id: patients[5][0], doctor_id: d2, scope: "ehr_full", granted_at: (/* @__PURE__ */ new Date()).toISOString() });
-  insertRow("vitals", { patient_id: p1, doctor_id: d1, bp_systolic: 128, bp_diastolic: 84, pulse: 76, spo2: 98, temp_c: 36.8, weight_kg: 62, height_cm: 165, recorded_at: (/* @__PURE__ */ new Date()).toISOString() });
+  for (const pid of [p1, p2, p3, p4]) insertRow("consents", { patient_id: pid, doctor_id: d1, scope: "ehr_full", granted_at: new Date(Date.now() - 864e5 * 14).toISOString() });
+  insertRow("consents", { patient_id: p1, doctor_id: d2, scope: "ehr_full", granted_at: new Date(Date.now() - 864e5 * 10).toISOString() });
+  insertRow("consents", { patient_id: patients[5][0], doctor_id: d2, scope: "ehr_full", granted_at: new Date(Date.now() - 864e5 * 5).toISOString() });
+  insertRow("vitals", { patient_id: p1, doctor_id: d1, bp_systolic: 124, bp_diastolic: 80, pulse: 74, spo2: 99, temp_c: 36.7, weight_kg: 62, height_cm: 165, recorded_at: new Date(Date.now() - 864e5 * 10).toISOString() });
+  insertRow("vitals", { patient_id: p1, doctor_id: d1, bp_systolic: 128, bp_diastolic: 84, pulse: 76, spo2: 98, temp_c: 36.8, weight_kg: 62, height_cm: 165, recorded_at: new Date(Date.now() - 864e5 * 3).toISOString() });
   insertRow("vitals", { patient_id: p2, doctor_id: d1, bp_systolic: 142, bp_diastolic: 92, pulse: 88, spo2: 96, temp_c: 37.1, weight_kg: 84, height_cm: 178, recorded_at: (/* @__PURE__ */ new Date()).toISOString() });
+  insertRow("conditions", { patient_id: p1, doctor_id: d1, code: "R00.0", description: "Sinus tachycardia, mild", clinical_status: "active", onset_date: "2024-06-12" });
   insertRow("conditions", { patient_id: p2, doctor_id: d1, code: "I10", description: "Essential hypertension", clinical_status: "active", onset_date: "2023-02-10" });
   insertRow("conditions", { patient_id: p2, doctor_id: d1, code: "E11.9", description: "Type 2 diabetes mellitus", clinical_status: "active", onset_date: "2022-08-01" });
   insertRow("conditions", { patient_id: p3, doctor_id: d1, code: "E03.9", description: "Hypothyroidism", clinical_status: "active", onset_date: "2020-05-14" });
   insertRow("allergies", { patient_id: p1, doctor_id: d1, substance: "Penicillin", reaction: "Skin rash", severity: "moderate" });
   insertRow("allergies", { patient_id: p4, doctor_id: d1, substance: "Peanuts", reaction: "Anaphylaxis", severity: "severe" });
+  insertRow("lab_results", { patient_id: p1, doctor_id: d1, test_name: "TSH (Thyroid Stimulating Hormone)", result_value: "2.1", unit: "mIU/L", reference_range: "0.4-4.0", collected_at: new Date(Date.now() - 864e5 * 4).toISOString() });
   insertRow("lab_results", { patient_id: p2, doctor_id: d1, test_name: "HbA1c", result_value: "7.8", unit: "%", reference_range: "4.0-5.6", collected_at: (/* @__PURE__ */ new Date()).toISOString() });
   insertRow("lab_results", { patient_id: p2, doctor_id: d1, test_name: "LDL cholesterol", result_value: "158", unit: "mg/dL", reference_range: "< 100", collected_at: (/* @__PURE__ */ new Date()).toISOString() });
+  insertRow("medications", { patient_id: p1, doctor_id: d1, drug_name: "Metoprolol 25mg", dosage: "1 tablet", frequency: "twice daily", start_date: "2024-06-15" });
   insertRow("medications", { patient_id: p2, doctor_id: d1, drug_name: "Amlodipine 5mg", dosage: "1 tablet", frequency: "once daily", start_date: "2023-02-15" });
+  insertRow("ehr_records", { patient_id: p1, doctor_id: d1, record_type: "clinical_note", payload: { note: "Resting ECG shows normal sinus rhythm at 76 bpm. Continue Metoprolol 25mg BID and monitor morning BP.", appointmentId: "aa000000-0000-0000-0000-000000000001" } });
   const apptId = "aa000000-0000-0000-0000-000000000001";
   insertRow("appointments", { id: apptId, patient_id: p1, doctor_id: d1, slot_start: new Date(Date.now() - 864e5 * 3).toISOString(), duration_minutes: 30, status: "COMPLETED", reason: "Annual heart check-up", meeting_id: randomUUID() });
   const rxId = randomUUID();
-  insertRow("prescriptions", { id: rxId, appointment_id: apptId, doctor_id: d1, patient_id: p1, diagnosis: "Stable sinus tachycardia", drugs: [{ drugName: "Metoprolol 25mg", dosage: "1 tablet", frequency: "twice daily", durationDays: 30, instructions: "after meals" }], notes: "Review after 30 days.", issued_at: (/* @__PURE__ */ new Date()).toISOString() });
-  insertRow("invoices", { appointment_id: apptId, patient_id: p1, amount: 800, status: "PAID", paid_at: (/* @__PURE__ */ new Date()).toISOString(), stripe_payment_intent_id: "pi_sandbox_demo" });
+  insertRow("prescriptions", { id: rxId, appointment_id: apptId, doctor_id: d1, patient_id: p1, diagnosis: "Stable sinus tachycardia", drugs: [{ drugName: "Metoprolol 25mg", dosage: "1 tablet", frequency: "twice daily", durationDays: 30, instructions: "after meals" }], notes: "Review after 30 days.", issued_at: new Date(Date.now() - 864e5 * 3).toISOString() });
+  insertRow("invoices", { appointment_id: apptId, patient_id: p1, amount: 800, status: "PAID", paid_at: new Date(Date.now() - 864e5 * 2).toISOString(), stripe_payment_intent_id: "pi_sandbox_demo" });
+  const apptConfirmed = "aa000000-0000-0000-0000-000000000002";
+  insertRow("appointments", { id: apptConfirmed, patient_id: p1, doctor_id: d1, slot_start: new Date(Date.now() + 36e5 * 2).toISOString(), duration_minutes: 30, status: "CONFIRMED", reason: "Medication & resting pulse review", meeting_id: randomUUID() });
+  const apptUnpaid = "aa000000-0000-0000-0000-000000000003";
+  insertRow("appointments", { id: apptUnpaid, patient_id: p1, doctor_id: d2, slot_start: new Date(Date.now() - 864e5 * 7).toISOString(), duration_minutes: 30, status: "COMPLETED", reason: "Seasonal fatigue & lab panel", meeting_id: randomUUID() });
+  insertRow("invoices", { appointment_id: apptUnpaid, patient_id: p1, amount: 500, status: "UNPAID", paid_at: null, stripe_payment_intent_id: null });
   insertRow("appointments", { patient_id: p2, doctor_id: d1, slot_start: new Date(Date.now() + 864e5).toISOString(), duration_minutes: 30, status: "PENDING", reason: "Blood pressure follow-up", meeting_id: randomUUID() });
   const suiteId = randomUUID();
   insertRow("test_suites", { id: suiteId, name: "Release 1.0 Regression", description: "Core flows across all modules", created_by: adminId });
@@ -910,8 +1021,8 @@ doctorsRouter.get("/", async (req, res) => {
         approval_status,
         profiles!inner(id, display_name, email)
       `).eq("approval_status", "APPROVED");
-    if (req.query.specialty) {
-      query = query.ilike("specialization", `%${req.query.specialty}%`);
+    if (typeof req.query.specialty === "string" && req.query.specialty.trim()) {
+      query = query.ilike("specialization", `%${req.query.specialty.trim()}%`);
     }
     const { data, error } = await query.order("id");
     if (error) return serverError(res, error);
@@ -949,6 +1060,17 @@ doctorsRouter.get("/:id/schedules", async (req, res) => {
     serverError(res, err);
   }
 });
+doctorsRouter.get("/:id/booked-slots", async (req, res) => {
+  try {
+    const supabase = getSupabaseAdmin();
+    const { data, error } = await supabase.from("appointments").select("slot_start, status").eq("doctor_id", req.params.id).not("status", "in", '("CANCELLED","REJECTED")');
+    if (error) return serverError(res, error);
+    const bookedSlots = (data ?? []).map((a) => a.slot_start);
+    res.json({ bookedSlots });
+  } catch (err) {
+    serverError(res, err);
+  }
+});
 doctorsRouter.put(
   "/:id/approve",
   requireAuth,
@@ -982,7 +1104,7 @@ doctorsRouter.put(
   requireRole("doctor"),
   async (req, res) => {
     try {
-      if (req.user.id !== req.params.id) return serverError(res, "Forbidden");
+      if (req.user.id !== req.params.id) return forbidden(res, "Forbidden");
       const slots = req.body?.slots;
       if (!Array.isArray(slots)) return badRequest(res, '"slots" must be an array');
       const supabase = getSupabaseAdmin();
@@ -1428,7 +1550,7 @@ ehrRouter.post("/:patientId/notes", requireRole("doctor"), async (req, res) => {
     const note = req.body?.note;
     const appointmentId = req.body?.appointmentId;
     if (typeof note !== "string" || note.trim().length < 3) {
-      return forbidden(res, "note must be at least 3 characters");
+      return badRequest(res, "note must be at least 3 characters");
     }
     const supabase = getSupabaseAdmin();
     const { error } = await supabase.from("ehr_records").insert({
@@ -1623,7 +1745,10 @@ prescriptionsRouter.get("/:id/pdf", async (req, res) => {
       drugs: rx.drugs ?? [],
       notes: rx.notes ?? "",
       doctorName: doctor.data?.display_name ?? "Unknown doctor",
-      patientName: patient.data?.profiles?.display_name ?? "Unknown patient"
+      patientName: (() => {
+        const prof = patient.data?.profiles;
+        return (Array.isArray(prof) ? prof[0]?.display_name : prof?.display_name) ?? "Unknown patient";
+      })()
     });
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="prescription-${rx.id}.pdf"`);
@@ -1648,11 +1773,11 @@ paymentsRouter.get("/invoices", async (req, res) => {
       if (error2) return serverError(res, error2);
       return res.json({ invoices });
     }
-    const query = supabase.from("invoices").select(`
+    let query = supabase.from("invoices").select(`
       id, appointment_id, patient_id, amount, status, paid_at, created_at,
       appointment:appointments!invoices_appointment_id_fkey(id, slot_start)
     `);
-    if (user.role === "patient") query.eq("patient_id", user.id);
+    if (user.role === "patient") query = query.eq("patient_id", user.id);
     const { data, error } = await query.order("created_at", { ascending: false });
     if (error) return serverError(res, error);
     res.json({ invoices: data });
@@ -2155,7 +2280,7 @@ adminRouter.get("/users", async (req, res) => {
   try {
     const supabase = getSupabaseAdmin();
     let query = supabase.from("profiles").select("id, email, role, display_name, created_at");
-    if (typeof req.query.role === "string") query = query.eq("role", req.query.role);
+    if (typeof req.query.role === "string" && req.query.role) query = query.eq("role", req.query.role);
     const { data, error } = await query.order("created_at", { ascending: false });
     if (error) return serverError(res, error);
     res.json({ users: data });
@@ -2199,11 +2324,11 @@ adminRouter.get("/audit-logs", async (req, res) => {
   try {
     const supabase = getSupabaseAdmin();
     let query = supabase.from("audit_logs").select("id, user_id, role, action, resource_type, resource_id, metadata, occurred_at, profiles(display_name)").order("occurred_at", { ascending: false }).limit(500);
-    if (typeof req.query.action === "string") query = query.eq("action", req.query.action);
-    if (typeof req.query.role === "string") query = query.eq("role", req.query.role);
-    if (typeof req.query.userId === "string") query = query.eq("user_id", req.query.userId);
-    if (typeof req.query.from === "string") query = query.gte("occurred_at", req.query.from);
-    if (typeof req.query.to === "string") query = query.lte("occurred_at", req.query.to);
+    if (typeof req.query.action === "string" && req.query.action) query = query.eq("action", req.query.action);
+    if (typeof req.query.role === "string" && req.query.role) query = query.eq("role", req.query.role);
+    if (typeof req.query.userId === "string" && req.query.userId) query = query.eq("user_id", req.query.userId);
+    if (typeof req.query.from === "string" && req.query.from) query = query.gte("occurred_at", req.query.from);
+    if (typeof req.query.to === "string" && req.query.to) query = query.lte("occurred_at", req.query.to);
     const { data, error } = await query;
     if (error) return serverError(res, error);
     res.json({ logs: data });
@@ -2326,9 +2451,9 @@ testingRouter.get("/cases", async (req, res) => {
   try {
     const supabase = getSupabaseAdmin();
     let query = supabase.from("test_cases").select("*, suites:test_suites(id, name)").order("created_at", { ascending: false });
-    if (typeof req.query.module === "string") query = query.eq("module", req.query.module);
-    if (typeof req.query.priority === "string") query = query.eq("priority", req.query.priority);
-    if (typeof req.query.suiteId === "string") query = query.eq("suite_id", req.query.suiteId);
+    if (typeof req.query.module === "string" && req.query.module) query = query.eq("module", req.query.module);
+    if (typeof req.query.priority === "string" && req.query.priority) query = query.eq("priority", req.query.priority);
+    if (typeof req.query.suiteId === "string" && req.query.suiteId) query = query.eq("suite_id", req.query.suiteId);
     const { data, error } = await query;
     if (error) return serverError(res, error);
     res.json({ cases: data });
@@ -2370,7 +2495,7 @@ testingRouter.post("/cases", async (req, res) => {
 });
 testingRouter.put("/cases/:id", async (req, res) => {
   try {
-    const parsed = parseBody(res, testCaseSchema, { ...req.body, suiteId: req.body?.suiteId ?? void 0 });
+    const parsed = parseBody(res, testCaseSchema, { ...req.body, suiteId: req.body?.suiteId || void 0 });
     if (!parsed) return;
     const supabase = getSupabaseAdmin();
     const { data, error } = await supabase.from("test_cases").update({
@@ -2489,7 +2614,7 @@ testingRouter.get("/defects", async (req, res) => {
         cases:test_cases(title, module),
         assignee:profiles!defects_assigned_to_fkey(id, display_name)
       `).order("created_at", { ascending: false });
-    if (typeof req.query.status === "string") query = query.eq("status", req.query.status);
+    if (typeof req.query.status === "string" && req.query.status) query = query.eq("status", req.query.status);
     const { data, error } = await query;
     if (error) return serverError(res, error);
     res.json({ defects: data });

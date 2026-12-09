@@ -34,11 +34,11 @@ paymentsRouter.get('/invoices', async (req, res) => {
       return res.json({ invoices });
     }
 
-    const query = supabase.from('invoices').select(`
+    let query = supabase.from('invoices').select(`
       id, appointment_id, patient_id, amount, status, paid_at, created_at,
       appointment:appointments!invoices_appointment_id_fkey(id, slot_start)
     `);
-    if (user.role === 'patient') query.eq('patient_id', user.id);
+    if (user.role === 'patient') query = query.eq('patient_id', user.id);
 
     const { data, error } = await query.order('created_at', { ascending: false });
     if (error) return serverError(res, error);

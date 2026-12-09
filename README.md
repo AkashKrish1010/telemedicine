@@ -63,3 +63,6 @@ export. See `apps/api/src/lib/fhir-mapper.ts` for the resource mapping.
 1. Push to GitHub, import the repo on Vercel.
 2. Add the environment variables from `.env.example` in project settings.
 3. Root rewrites (`vercel.json`) send `/api/*` to the API and everything else to the SPA.
+
+# telemedicine
+

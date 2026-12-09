@@ -9,7 +9,7 @@ import {
 import { getSupabaseAdmin } from '../lib/supabase.js';
 import { requireAuth } from '../middleware/auth.js';
 import { requireRole } from '../middleware/rbac.js';
-import { serverError, notFound, forbidden, parseBody } from '../lib/http.js';
+import { serverError, notFound, forbidden, badRequest, parseBody } from '../lib/http.js';
 import { writeAudit } from '../lib/audit.js';
 import { hasActiveConsent } from './consents.js';
 
@@ -268,7 +268,7 @@ ehrRouter.post('/:patientId/notes', requireRole('doctor'), async (req, res) => {
     const note = req.body?.note;
     const appointmentId = req.body?.appointmentId;
     if (typeof note !== 'string' || note.trim().length < 3) {
-      return forbidden(res, 'note must be at least 3 characters');
+      return badRequest(res, 'note must be at least 3 characters');
     }
 
     const supabase = getSupabaseAdmin();

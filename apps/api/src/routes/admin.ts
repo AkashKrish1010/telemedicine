@@ -52,7 +52,7 @@ adminRouter.get('/users', async (req, res) => {
     let query = supabase
       .from('profiles')
       .select('id, email, role, display_name, created_at');
-    if (typeof req.query.role === 'string') query = query.eq('role', req.query.role);
+    if (typeof req.query.role === 'string' && req.query.role) query = query.eq('role', req.query.role);
     const { data, error } = await query.order('created_at', { ascending: false });
     if (error) return serverError(res, error);
     res.json({ users: data });
@@ -116,11 +116,11 @@ adminRouter.get('/audit-logs', async (req, res) => {
       .order('occurred_at', { ascending: false })
       .limit(500);
 
-    if (typeof req.query.action === 'string') query = query.eq('action', req.query.action);
-    if (typeof req.query.role === 'string') query = query.eq('role', req.query.role);
-    if (typeof req.query.userId === 'string') query = query.eq('user_id', req.query.userId);
-    if (typeof req.query.from === 'string') query = query.gte('occurred_at', req.query.from);
-    if (typeof req.query.to === 'string') query = query.lte('occurred_at', req.query.to);
+    if (typeof req.query.action === 'string' && req.query.action) query = query.eq('action', req.query.action);
+    if (typeof req.query.role === 'string' && req.query.role) query = query.eq('role', req.query.role);
+    if (typeof req.query.userId === 'string' && req.query.userId) query = query.eq('user_id', req.query.userId);
+    if (typeof req.query.from === 'string' && req.query.from) query = query.gte('occurred_at', req.query.from);
+    if (typeof req.query.to === 'string' && req.query.to) query = query.lte('occurred_at', req.query.to);
 
     const { data, error } = await query;
     if (error) return serverError(res, error);

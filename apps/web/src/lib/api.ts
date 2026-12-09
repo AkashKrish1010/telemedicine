@@ -5,8 +5,33 @@ const BASE = '/api';
 type RequestOptions = {
   method?: string;
   body?: unknown;
-  raw?: boolean; // return raw Response instead of parsed JSON
+  raw?: boolean;
+  _retried?: boolean;
 };
+
+async function tryRefreshToken(): Promise<string | null> {
+  const { refreshToken, user, setSession, clearSession } = useAuthStore.getState();
+  if (!refreshToken || !user) return null;
+  try {
+    const res = await fetch(`${BASE}/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (!res.ok) {
+      clearSession();
+      return null;
+    }
+    const data = await res.json();
+    if (data?.accessToken && data?.refreshToken) {
+      setSession(user, data.accessToken, data.refreshToken);
+      return data.accessToken as string;
+    }
+  } catch {
+    // ignore network failure during refresh
+  }
+  return null;
+}
 
 async function request<T = unknown>(path: string, opts: RequestOptions = {}): Promise<T> {
   const token = useAuthStore.getState().accessToken;
@@ -20,10 +45,27 @@ async function request<T = unknown>(path: string, opts: RequestOptions = {}): Pr
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
 
+  // Attempt one silent refresh if access token expired
+  if (res.status === 401 && !opts._retried && !path.startsWith('/auth/')) {
+    const freshToken = await tryRefreshToken();
+    if (freshToken) {
+      return request<T>(path, { ...opts, _retried: true });
+    }
+  }
+
   if (opts.raw) return res as unknown as T;
 
-  const json = await res.json();
-  if (!res.ok) throw new Error(json?.error ?? `Request failed with status ${res.status}`);
+  const text = await res.text();
+  let json: any = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = null;
+  }
+
+  if (!res.ok) {
+    throw new Error(json?.error ?? `Request failed (${res.status})`);
+  }
   return json as T;
 }
 
